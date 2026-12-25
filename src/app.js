@@ -1,7 +1,6 @@
 import express from "express";
 import cors from "cors";
 import { env } from "./config/env.js";
-import { connectDB } from "./config/db.js";
 import { verifyToken } from "./middlewares/verifyToken.js";
 import { verifyAdmin, verifyStudent, verifyTutor } from "./middlewares/verifyRole.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
@@ -25,17 +24,9 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json({ limit: "1mb" }));
 
-// Lazy DB connection via cached singleton promise (safe for serverless cold starts)
-app.use("/api", async (req, res, next) => {
-  if (req.method === "OPTIONS") return next();
-  try {
-    await connectDB();
-    return next();
-  } catch (error) {
-    console.error("[DB] Connection error:", error?.message || error);
-    return res.status(503).json({ message: "Database temporarily unavailable" });
-  }
-});
+// Note: DB connects lazily through the singleton promise in src/config/db.js
+// inside verifyToken (after JWT signature check) and inside route handlers.
+// That way missing/invalid tokens return 401 immediately without touching MongoDB.
 
 // Public health routes
 app.use(healthRouter);
