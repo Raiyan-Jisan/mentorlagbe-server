@@ -6,6 +6,8 @@ import { verifyAdmin, verifyStudent, verifyTutor } from "./middlewares/verifyRol
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import healthRouter from "./routes/health.js";
 import usersRouter from "./routes/users.js";
+import tuitionsRouter from "./routes/tuitions.js";
+import statsRouter from "./routes/stats.js";
 
 const app = express();
 
@@ -33,6 +35,10 @@ app.use(healthRouter);
 
 // Authenticated user profile routes
 app.use("/api/users", usersRouter);
+
+// Tuitions & public stats routes
+app.use("/api/tuitions", tuitionsRouter);
+app.use("/api/stats", statsRouter);
 
 // Role-verification smoke endpoints (used to test middleware chain cleanly)
 app.get("/api/auth/verify", verifyToken, (req, res) => {
