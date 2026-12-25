@@ -325,6 +325,42 @@ router.patch("/:id", verifyToken, verifyTutor, async (req, res, next) => {
   }
 });
 
+// Tutor: toggle own tuition active / closed status
+router.patch("/:id/toggle", verifyToken, verifyTutor, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid tuition ID" });
+    }
+
+    const { tuitions } = await getCollections();
+    const existing = await tuitions.findOne({ _id: new ObjectId(id) });
+    if (!existing) {
+      return res.status(404).json({ message: "Tuition not found" });
+    }
+    if (existing.tutorEmail !== req.user.email) {
+      return res.status(403).json({ message: "You can only update your own tuitions" });
+    }
+
+    const nextIsActive = !(existing.isActive !== false);
+    const updatedAt = new Date();
+    await tuitions.updateOne(
+      { _id: existing._id },
+      { $set: { isActive: nextIsActive, updatedAt } },
+    );
+
+    return res.json({
+      message: nextIsActive ? "Tuition marked active" : "Tuition closed",
+      tuition: serializeTuition(
+        { ...existing, isActive: nextIsActive, updatedAt },
+        req.user,
+      ),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 // Tutor: delete own tuition and its linked applications
 router.delete("/:id", verifyToken, verifyTutor, async (req, res, next) => {
   try {
