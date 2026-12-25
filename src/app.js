@@ -7,6 +7,8 @@ import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import healthRouter from "./routes/health.js";
 import usersRouter from "./routes/users.js";
 import tuitionsRouter from "./routes/tuitions.js";
+import applicationsRouter from "./routes/applications.js";
+import dashboardRouter from "./routes/dashboard.js";
 import statsRouter from "./routes/stats.js";
 
 const app = express();
@@ -36,8 +38,10 @@ app.use(healthRouter);
 // Authenticated user profile routes
 app.use("/api/users", usersRouter);
 
-// Tuitions & public stats routes
+// Tuitions, applications, dashboard stats & public stats routes
 app.use("/api/tuitions", tuitionsRouter);
+app.use("/api/applications", applicationsRouter);
+app.use("/api/dashboard", dashboardRouter);
 app.use("/api/stats", statsRouter);
 
 // Role-verification smoke endpoints (used to test middleware chain cleanly)
