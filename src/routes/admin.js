@@ -167,5 +167,116 @@ router.patch("/users/:id/role", async (req, res, next) => {
     return next(error);
   }
 });
+const serializeAdminTuition = (doc, tutor = null) => ({
+  _id: doc._id.toString(),
+  title: doc.title,
+  subject: doc.subject,
+  classLevel: doc.classLevel,
+  mode: doc.mode,
+  location: doc.location,
+  monthlyFee: doc.monthlyFee,
+  daysPerWeek: doc.daysPerWeek,
+  bannerImage: doc.bannerImage || "",
+  description: doc.description || "",
+  tutorName: tutor?.name || doc.tutorName || "",
+  tutorEmail: doc.tutorEmail,
+  tutorImage: tutor?.image || "",
+  tutorPlan: tutor?.plan || "free",
+  approvalStatus: doc.approvalStatus || "pending",
+  isActive: doc.isActive !== false,
+  createdAt: doc.createdAt || null,
+});
+
+// All tuitions (any approval status) with status counts for the tabs
+router.get("/tuitions", async (req, res, next) => {
+  try {
+    const { tuitions, users } = await getCollections();
+    const status = cleanString(req.query.status, 20);
+    const search = cleanString(req.query.search, 100);
+    const { page, limit, skip } = getPagination(req.query);
+
+    const query = {};
+    if (["pending", "approved", "rejected"].includes(status)) {
+      query.approvalStatus = status;
+    }
+    if (search) {
+      const rx = { $regex: escapeRegex(search), $options: "i" };
+      query.$or = [{ title: rx }, { subject: rx }, { tutorEmail: rx }, { tutorName: rx }];
+    }
+
+    const [total, docs, statusRows] = await Promise.all([
+      tuitions.countDocuments(query),
+      tuitions.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).toArray(),
+      tuitions
+        .aggregate([{ $group: { _id: "$approvalStatus", count: { $sum: 1 } } }])
+        .toArray(),
+    ]);
+
+    const emails = [...new Set(docs.map((d) => d.tutorEmail).filter(Boolean))];
+    const tutorDocs = emails.length
+      ? await users
+          .find(
+            { email: { $in: emails } },
+            { projection: { name: 1, email: 1, image: 1, plan: 1 } },
+          )
+          .toArray()
+      : [];
+    const tutorMap = new Map(tutorDocs.map((u) => [u.email, u]));
+
+    const counts = countMap(statusRows);
+
+    return res.json({
+      tuitions: docs.map((doc) => serializeAdminTuition(doc, tutorMap.get(doc.tutorEmail))),
+      counts: {
+        all: statusRows.reduce((sum, row) => sum + row.count, 0),
+        pending: counts.pending || 0,
+        approved: counts.approved || 0,
+        rejected: counts.rejected || 0,
+      },
+      pagination: buildPagination(page, limit, total),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Approve or reject a tuition post
+router.patch("/tuitions/:id/approval", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const status = cleanString(req.body?.status, 20);
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid tuition ID" });
+    }
+    if (!["approved", "rejected"].includes(status)) {
+      return res.status(400).json({ message: "Status must be approved or rejected" });
+    }
+
+    const { tuitions } = await getCollections();
+    const filter = { _id: new ObjectId(id) };
+    const existing = await tuitions.findOne(filter);
+    if (!existing) {
+      return res.status(404).json({ message: "Tuition not found" });
+    }
+
+    await tuitions.updateOne(filter, {
+      $set: {
+        approvalStatus: status,
+        reviewedBy: req.user.email,
+        reviewedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const updated = await tuitions.findOne(filter);
+
+    return res.json({
+      message: `Tuition ${status}`,
+      tuition: serializeAdminTuition(updated),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
 // NEW ADMIN ROUTES GO ABOVE THIS LINE
 export default router;
