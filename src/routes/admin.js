@@ -86,6 +86,86 @@ router.get("/stats", async (req, res, next) => {
     return next(error);
   }
 });
+const serializeUser = (doc) => ({
+  _id: doc._id.toString(),
+  name: doc.name || "",
+  email: doc.email || "",
+  image: doc.image || "",
+  role: doc.role || "student",
+  plan: doc.plan || "free",
+  phone: doc.phone || "",
+  createdAt: doc.createdAt || null,
+});
 
+// List users: search by name/email, filter by role/plan, server-side pagination.
+// Only safe fields are returned (no passwords, tokens or sessions).
+router.get("/users", async (req, res, next) => {
+  try {
+    const { users } = await getCollections();
+    const search = cleanString(req.query.search, 100);
+    const role = cleanString(req.query.role, 20);
+    const plan = cleanString(req.query.plan, 20);
+    const { page, limit, skip } = getPagination(req.query);
+
+    const query = {};
+    if (search) {
+      const rx = { $regex: escapeRegex(search), $options: "i" };
+      query.$or = [{ name: rx }, { email: rx }];
+    }
+    if (VALID_ROLES.includes(role)) query.role = role;
+    if (["free", "pro"].includes(plan)) query.plan = plan;
+
+    const [total, docs] = await Promise.all([
+      users.countDocuments(query),
+      users
+        .find(query, {
+          projection: { name: 1, email: 1, image: 1, role: 1, plan: 1, phone: 1, createdAt: 1 },
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
+    ]);
+
+    return res.json({
+      users: docs.map(serializeUser),
+      pagination: buildPagination(page, limit, total),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Change a user's role (an admin can never change their own role)
+router.patch("/users/:id/role", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const role = cleanString(req.body?.role, 20);
+
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+    if (!VALID_ROLES.includes(role)) {
+      return res.status(400).json({ message: "Role must be student, tutor or admin" });
+    }
+    if (id === req.user._id) {
+      return res.status(403).json({ message: "You cannot change your own role" });
+    }
+
+    const { users } = await getCollections();
+    const filter = toIdQuery(id);
+    const target = await users.findOne(filter);
+    if (!target) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    await users.updateOne(filter, { $set: { role, updatedAt: new Date() } });
+    const updated = await users.findOne(filter);
+
+    return res.json({ message: `Role changed to ${role}`, user: serializeUser(updated) });
+  } catch (error) {
+    return next(error);
+  }
+});
 // NEW ADMIN ROUTES GO ABOVE THIS LINE
 export default router;
