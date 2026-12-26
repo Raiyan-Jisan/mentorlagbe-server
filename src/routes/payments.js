@@ -62,6 +62,98 @@ router.post(
     }
   },
 );
+// Verify the payment directly with Stripe, then activate Pro. Safe to call repeatedly.
+router.post(
+  "/verify",
+  verifyToken,
+  verifyRoles("student", "tutor"),
+  async (req, res, next) => {
+    try {
+      const sessionId = cleanString(req.body?.sessionId, 200);
+      if (!sessionId.startsWith("cs_")) {
+        return res.status(400).json({ message: "Invalid payment session" });
+      }
 
+      const plan = PLAN_BY_ROLE[req.user.role];
+      const expectedPriceId = plan.priceId();
+
+      let session;
+      try {
+        session = await getStripe().checkout.sessions.retrieve(sessionId, {
+          expand: ["line_items"],
+        });
+      } catch (error) {
+        if (error?.code === "resource_missing") {
+          return res.status(404).json({ message: "Payment session not found" });
+        }
+        throw error;
+      }
+
+      // The session must belong to the signed-in user
+      if (session.metadata?.userId !== req.user._id) {
+        return res.status(403).json({ message: "This payment does not belong to your account" });
+      }
+      if (session.mode !== "payment" || session.payment_status !== "paid") {
+        return res.status(402).json({ message: "Payment has not been completed" });
+      }
+
+      // Plan, quantity and amount must match what Stripe really charged
+      const item = session.line_items?.data?.[0];
+      if (!item || item.quantity !== 1 || item.price?.id !== expectedPriceId) {
+        return res.status(400).json({ message: "Payment does not match the expected plan" });
+      }
+      if (session.amount_total !== item.price.unit_amount) {
+        return res.status(400).json({ message: "Payment amount does not match the plan price" });
+      }
+
+      const { users, payments } = await getCollections();
+
+      const paymentIntentId =
+        typeof session.payment_intent === "string"
+          ? session.payment_intent
+          : session.payment_intent?.id;
+
+      // A unique index on stripeSessionId prevents duplicate records
+      let alreadyProcessed = false;
+      try {
+        await payments.insertOne({
+          userId: req.user._id,
+          userEmail: req.user.email,
+          userName: req.user.name,
+          userRole: req.user.role,
+          planName: plan.name,
+          priceId: expectedPriceId,
+          amount: session.amount_total / 100,
+          currency: session.currency,
+          transactionId: paymentIntentId || session.id,
+          stripeSessionId: session.id,
+          paymentStatus: "paid",
+          paidAt: new Date(),
+          createdAt: new Date(),
+        });
+      } catch (error) {
+        if (error?.code === 11000) {
+          alreadyProcessed = true;
+        } else {
+          throw error;
+        }
+      }
+
+      // Repeating this update is harmless, so a retry also fixes a half-finished first attempt
+      await users.updateOne(
+        { ...toIdQuery(req.user._id), plan: { $ne: "pro" } },
+        { $set: { plan: "pro", proSince: new Date(), updatedAt: new Date() } },
+      );
+
+      return res.json({
+        message: "Payment verified. Your Pro plan is now active.",
+        plan: "pro",
+        alreadyProcessed,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 // VERIFY ROUTE GOES ABOVE THIS LINE
 export default router;
