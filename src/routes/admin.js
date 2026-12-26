@@ -278,5 +278,52 @@ router.patch("/tuitions/:id/approval", async (req, res, next) => {
     return next(error);
   }
 });
+// Read-only payment records. There is intentionally no create, update or delete route.
+router.get("/transactions", async (req, res, next) => {
+  try {
+    const { payments } = await getCollections();
+    const search = cleanString(req.query.search, 100);
+    const { page, limit, skip } = getPagination(req.query);
+
+    const query = {};
+    if (search) {
+      const rx = { $regex: escapeRegex(search), $options: "i" };
+      query.$or = [{ userName: rx }, { userEmail: rx }, { transactionId: rx }];
+    }
+
+    const [total, docs, summaryRows] = await Promise.all([
+      payments.countDocuments(query),
+      payments.find(query).sort({ paidAt: -1, createdAt: -1 }).skip(skip).limit(limit).toArray(),
+      payments
+        .aggregate([
+          { $match: { paymentStatus: "paid" } },
+          { $group: { _id: null, revenue: { $sum: "$amount" }, count: { $sum: 1 } } },
+        ])
+        .toArray(),
+    ]);
+
+    return res.json({
+      transactions: docs.map((doc) => ({
+        _id: doc._id.toString(),
+        userName: doc.userName || "",
+        userEmail: doc.userEmail || "",
+        userRole: doc.userRole || "",
+        planName: doc.planName || "",
+        amount: doc.amount || 0,
+        currency: doc.currency || "usd",
+        transactionId: doc.transactionId || doc.stripeSessionId || "",
+        paymentStatus: doc.paymentStatus || "paid",
+        paidAt: doc.paidAt || doc.createdAt || null,
+      })),
+      summary: {
+        revenue: summaryRows[0]?.revenue || 0,
+        count: summaryRows[0]?.count || 0,
+      },
+      pagination: buildPagination(page, limit, total),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
 // NEW ADMIN ROUTES GO ABOVE THIS LINE
 export default router;
