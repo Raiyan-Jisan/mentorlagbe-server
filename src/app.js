@@ -11,7 +11,8 @@ import applicationsRouter from "./routes/applications.js";
 import dashboardRouter from "./routes/dashboard.js";
 import statsRouter from "./routes/stats.js";
 import adminRouter from "./routes/admin.js";
-
+import uploadsRouter from "./routes/uploads.js";
+import paymentsRouter from "./routes/payments.js";
 const app = express();
 
 // Strict CORS: allow only the configured CLIENT_URL (no trailing slash)
@@ -45,7 +46,8 @@ app.use("/api/applications", applicationsRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/stats", statsRouter);
 app.use("/api/admin", adminRouter);
-
+app.use("/api/uploads", uploadsRouter);
+app.use("/api/payments", paymentsRouter);
 // Role-verification smoke endpoints (used to test middleware chain cleanly)
 app.get("/api/auth/verify", verifyToken, (req, res) => {
   res.json({ ok: true, user: req.user, token: req.authPayload });
