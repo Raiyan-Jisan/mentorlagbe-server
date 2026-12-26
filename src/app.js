@@ -10,6 +10,7 @@ import tuitionsRouter from "./routes/tuitions.js";
 import applicationsRouter from "./routes/applications.js";
 import dashboardRouter from "./routes/dashboard.js";
 import statsRouter from "./routes/stats.js";
+import adminRouter from "./routes/admin.js";
 
 const app = express();
 
@@ -43,6 +44,7 @@ app.use("/api/tuitions", tuitionsRouter);
 app.use("/api/applications", applicationsRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/stats", statsRouter);
+app.use("/api/admin", adminRouter);
 
 // Role-verification smoke endpoints (used to test middleware chain cleanly)
 app.get("/api/auth/verify", verifyToken, (req, res) => {
