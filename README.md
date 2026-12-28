@@ -2,7 +2,7 @@
 
 REST API for MentorLagbe, built with Express.js and MongoDB. Authentication is handled by Better Auth in the client app; this server only verifies the JWT with `jose` and checks the user's role in MongoDB.
 
-**Live API:** mentorlagbe-serverside.vercel.app
+**Live API:** https://mentorlagbe-serverside.vercel.app
 **Client repository:** https://github.com/Raiyan-Jisan/mentorlagbe-client
 **Server repository:** https://github.com/Raiyan-Jisan/mentorlagbe-server
 
